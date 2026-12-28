@@ -26,6 +26,8 @@ and every backend tool call it drives are real and fully working.
 
 ## Deploying a shareable live link
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/sudharsan040/Vasool-AI)
+
 The repo includes a `render.yaml` blueprint that builds the frontend and
 backend together and serves both from one Node process (the backend serves
 the built frontend as static files and falls back to it for client-side
