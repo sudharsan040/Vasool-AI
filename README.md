@@ -71,6 +71,13 @@ frontend (React)  →  backend REST API (Express)  →  SQLite
   eligible invoices, and queues an automated call when none is already
   active and it's within calling hours. A **test clock** (`/calls/clock/advance`)
   lets the demo skip forward in time instead of waiting in real time.
+  Eligibility also enforces the retry cooldown after a no-answer outcome
+  (2 days by default) so the same invoice isn't immediately re-queued.
+- **Multilingual replies** (`services/i18n.ts`): every agent line is
+  templated in English, Hindi and Tamil and selected by the customer's
+  `preferred_language`, per PRD §4's target MVP languages. In production
+  these strings (or the underlying intent/slot data) would be handed to
+  Sarvam's text-to-speech instead of rendered into a transcript.
 - **Agent tools** (`services/tools.ts`): `createPaymentLink`,
   `recordCommitment`, `scheduleCallback`, `createEscalation`,
   `suppressCalls`, `sendInvoiceCopy`, each backed by idempotency keys and the

@@ -14,6 +14,7 @@ import {
 } from "./tools.js";
 import { POLICY } from "./policy.js";
 import { logActivity } from "./activity.js";
+import { t } from "./i18n.js";
 
 interface AgentState {
   phase: "verifying" | "discussing" | "closed";
@@ -71,27 +72,34 @@ export function startCall(callId: string) {
   const state: AgentState = { phase: "verifying", openInvoiceIds: invoiceIds, resolvedInvoiceIds: [], actions: [] };
   saveState(callId, state);
 
-  const greeting = `I'm an AI assistant calling on behalf of ${business.collection_identity}. May I confirm that you handle payments for ${customer.display_name}?`;
+  const greeting = t(customer.preferred_language, "greeting", {
+    business: business.collection_identity,
+    customer: customer.display_name,
+  });
   addTurn(callId, "agent", greeting);
   return { reply: greeting, phase: state.phase, ended: false };
 }
 
-function presentInvoices(callId: string, call: Call, state: AgentState): string {
+function presentInvoices(callId: string, call: Call, state: AgentState, customer: Customer): string {
   const invoices = getInvoices(state.openInvoiceIds);
   if (invoices.length === 0) {
     state.phase = "closed";
     saveState(callId, state);
-    return "It looks like there's nothing currently due to discuss. Thank you for your time.";
+    return t(customer.preferred_language, "noInvoicesToDiscuss");
   }
   const currency = invoices[0].currency;
   const total = invoices.reduce((s, i) => s + i.outstanding_amount, 0);
-  const list =
-    invoices.length === 1
-      ? `invoice ${invoices[0].invoice_number} for ${money(invoices[0].outstanding_amount, currency)}`
-      : `${invoices.length} overdue invoices totaling ${money(total, currency)}`;
   state.phase = "discussing";
   saveState(callId, state);
-  return `Thank you. You have ${list}. When would you be able to make the payment?`;
+  return invoices.length === 1
+    ? t(customer.preferred_language, "presentSingle", {
+        invoiceNumber: invoices[0].invoice_number,
+        amount: money(invoices[0].outstanding_amount, currency),
+      })
+    : t(customer.preferred_language, "presentMultiple", {
+        count: invoices.length,
+        amount: money(total, currency),
+      });
 }
 
 /** Pick the invoice a customer clause most likely refers to, by amount match first, else the next open invoice. */
@@ -124,11 +132,13 @@ async function handleIntent(
     return invoice;
   };
 
+  const lang = customer.preferred_language;
+
   switch (intent.type) {
     case "pay_link": {
       const invoice = resolveAndConsume();
       if (!invoice) {
-        replies.push("Could you confirm which invoice you'd like the payment link for?");
+        replies.push(t(lang, "clarifyPayLinkInvoice"));
         break;
       }
       const idk = `${callId}:${invoice.id}:link`;
@@ -148,13 +158,13 @@ async function handleIntent(
         idempotencyKey: `${idk}:email`,
       });
       state.actions.push({ label: "Payment link sent", detail: `Invoice ${invoice.invoice_number}, ${money(link.amount, invoice.currency)}` });
-      replies.push(`I've emailed you a secure payment link for ${money(link.amount, invoice.currency)} against invoice ${invoice.invoice_number}.`);
+      replies.push(t(lang, "paymentLinkSent", { amount: money(link.amount, invoice.currency), invoiceNumber: invoice.invoice_number }));
       break;
     }
     case "partial_payment": {
       const invoice = resolveAndConsume();
       if (!invoice) {
-        replies.push("Which invoice would you like to make a partial payment on?");
+        replies.push(t(lang, "clarifyPartialInvoice"));
         break;
       }
       const amount = intent.amount && intent.amount < invoice.outstanding_amount ? intent.amount : Math.round(invoice.outstanding_amount / 2);
@@ -185,13 +195,15 @@ async function handleIntent(
         idempotencyKey: `${idk}:remainder-commit`,
       });
       state.actions.push({ label: "Partial payment link sent", detail: `Invoice ${invoice.invoice_number}, ${money(amount, invoice.currency)} now` });
-      replies.push(`Sure — I've sent a link for ${money(amount, invoice.currency)} now, and noted the remaining ${money(remainder, invoice.currency)} for follow-up.`);
+      replies.push(
+        t(lang, "partialSent", { amount: money(amount, invoice.currency), remainder: money(remainder, invoice.currency) })
+      );
       break;
     }
     case "commit_later": {
       const invoice = resolveAndConsume();
       if (!invoice) {
-        replies.push("Which invoice is that payment for, and how much?");
+        replies.push(t(lang, "clarifyCommitInvoice"));
         break;
       }
       const commitDate = intent.date || new Date(now().getTime() + 3 * 24 * 60 * 60 * 1000).toISOString();
@@ -206,7 +218,7 @@ async function handleIntent(
         idempotencyKey: idk,
       });
       state.actions.push({ label: "Commitment recorded", detail: `Invoice ${invoice.invoice_number} by ${new Date(commitDate).toDateString()}` });
-      replies.push(`Got it — I've recorded that invoice ${invoice.invoice_number} will be paid by ${new Date(commitDate).toDateString()}.`);
+      replies.push(t(lang, "commitmentRecorded", { invoiceNumber: invoice.invoice_number, date: new Date(commitDate).toDateString() }));
       break;
     }
     case "dispute": {
@@ -220,7 +232,9 @@ async function handleIntent(
         detail: clause,
       });
       state.actions.push({ label: "Dispute recorded", detail: invoice ? `Invoice ${invoice.invoice_number}` : "Unspecified invoice" });
-      replies.push(`I understand — I've paused collection on ${invoice ? `invoice ${invoice.invoice_number}` : "that invoice"} and flagged it for our accounts team to review.`);
+      replies.push(
+        t(lang, "disputeRecorded", { invoiceRef: invoice ? `invoice ${invoice.invoice_number}` : "that invoice" })
+      );
       break;
     }
     case "already_paid": {
@@ -234,7 +248,7 @@ async function handleIntent(
         detail: clause,
       });
       state.actions.push({ label: "Payment claim recorded", detail: invoice ? `Invoice ${invoice.invoice_number}` : "Unspecified invoice" });
-      replies.push("Thanks for letting us know — I've paused follow-up on that invoice while our team verifies the payment.");
+      replies.push(t(lang, "alreadyPaidRecorded"));
       break;
     }
     case "request_invoice_copy": {
@@ -248,11 +262,11 @@ async function handleIntent(
         });
         replies.push(
           result.sent
-            ? `I've emailed you a copy of invoice ${invoice.invoice_number}.`
-            : "I don't have a copy on file, so I've raised a request with our team to send one."
+            ? t(lang, "invoiceCopySent", { invoiceNumber: invoice.invoice_number })
+            : t(lang, "invoiceCopyNotFound")
         );
       } else {
-        replies.push("I don't see an invoice to send a copy of — could you clarify which one?");
+        replies.push(t(lang, "clarifyInvoiceCopy"));
       }
       break;
     }
@@ -266,7 +280,7 @@ async function handleIntent(
         idempotencyKey: `${callId}:callback`,
       });
       state.actions.push({ label: "Callback scheduled", detail: new Date(cb.requestedAt).toString() });
-      replies.push(`No problem — I've scheduled a callback for ${new Date(cb.requestedAt).toDateString()}.`);
+      replies.push(t(lang, "callbackScheduled", { date: new Date(cb.requestedAt).toDateString() }));
       break;
     }
     case "request_human_or_discount": {
@@ -279,7 +293,7 @@ async function handleIntent(
         reason: "human_request",
         detail: clause,
       });
-      replies.push("I can't approve a discount or waiver myself, but I've created a request for our accounts team to reach out.");
+      replies.push(t(lang, "humanOrDiscountRequest"));
       break;
     }
     case "opt_out": {
@@ -293,7 +307,7 @@ async function handleIntent(
         detail: clause,
       });
       state.phase = "closed";
-      replies.push("Understood — I won't contact this number again, and I've flagged this for our team to review.");
+      replies.push(t(lang, "optOutAck"));
       break;
     }
     default:
@@ -324,12 +338,12 @@ export async function handleCustomerTurn(callId: string, customerText: string) {
       });
       state.phase = "closed";
       saveState(callId, state);
-      const reply = "My apologies for the inconvenience — I won't contact this number again.";
+      const reply = t(customer.preferred_language, "wrongRecipientApology");
       addTurn(callId, "agent", reply);
       endCall(callId, "wrong_recipient");
       return { reply, phase: state.phase, ended: true };
     }
-    const reply = presentInvoices(callId, call, state);
+    const reply = presentInvoices(callId, call, state, customer);
     addTurn(callId, "agent", reply);
     const finalPhase = state.phase as AgentState["phase"];
     return { reply, phase: finalPhase, ended: (finalPhase as string) === "closed" };
@@ -343,14 +357,12 @@ export async function handleCustomerTurn(callId: string, customerText: string) {
   }
 
   if (allReplies.length === 0) {
-    allReplies.push(
-      "I want to make sure I log this correctly — could you clarify which invoice and what you'd like to do?"
-    );
+    allReplies.push(t(customer.preferred_language, "clarifyUnclear"));
   }
 
   let ended = false;
   if (state.openInvoiceIds.length === 0) {
-    allReplies.push("That covers everything on this call. Thank you, and have a good day.");
+    allReplies.push(t(customer.preferred_language, "callClosing"));
     state.phase = "closed";
     ended = true;
   }

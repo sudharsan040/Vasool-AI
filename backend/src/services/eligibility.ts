@@ -64,6 +64,22 @@ export function evaluateInvoiceEligibility(invoice: Invoice): InvoiceEligibility
     return { invoice, eligible: false, daysOverdue, reason: "open escalation, awaiting review" };
   }
 
+  // No-answer retry cooldown: don't re-call about this invoice again until the
+  // retry window has elapsed since the most recent no-answer attempt (PRD §3:
+  // "retry after 2 days without an answer").
+  const lastNoAnswerCall = db
+    .prepare(
+      `SELECT * FROM call WHERE customer_id = ? AND status = 'completed' AND outcome = 'no_answer'
+       AND invoice_ids LIKE ? ORDER BY ended_at DESC LIMIT 1`
+    )
+    .get(invoice.customer_id, `%${invoice.id}%`) as { ended_at: string } | undefined;
+  if (lastNoAnswerCall) {
+    const daysSinceAttempt = daysBetween(today, new Date(lastNoAnswerCall.ended_at));
+    if (daysSinceAttempt < POLICY.retryAfterDaysNoAnswer) {
+      return { invoice, eligible: false, daysOverdue, reason: "within no-answer retry cooldown" };
+    }
+  }
+
   return { invoice, eligible: true, daysOverdue, reason: `${daysOverdue} days overdue` };
 }
 
