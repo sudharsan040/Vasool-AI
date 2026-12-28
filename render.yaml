@@ -3,7 +3,7 @@ services:
     name: vasool-ai
     env: node
     plan: free
-    buildCommand: "npm install --include=dev --prefix frontend && npm run build --prefix frontend && npm install --include=dev --prefix backend && npm run build --prefix backend"
+    buildCommand: "rm -rf frontend/node_modules frontend/package-lock.json && npm install --include=dev --prefix frontend && npm run build --prefix frontend && npm install --include=dev --prefix backend && npm run build --prefix backend"
     startCommand: "node backend/dist/server.js"
     healthCheckPath: /api/health
     envVars:
