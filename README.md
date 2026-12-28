@@ -24,7 +24,35 @@ and every backend tool call it drives are real and fully working.
   (`backend/src/services/agent.ts` + `nlp.ts`) that plays the role Sarvam's
   voice layer would occupy in production — see below.
 
-## Running it
+## Deploying a shareable live link
+
+The repo includes a `render.yaml` blueprint that builds the frontend and
+backend together and serves both from one Node process (the backend serves
+the built frontend as static files and falls back to it for client-side
+routes, so there's a single public URL).
+
+1. Go to https://dashboard.render.com/blueprints and click **New Blueprint
+   Instance**, then point it at this repo
+   (`https://github.com/sudharsan040/Vasool-AI`, branch
+   `claude/compassionate-clarke-8gi3k1` or whatever branch this merges into).
+2. Render reads `render.yaml` and provisions a single free web service
+   (`vasool-ai`). No environment variables are required to get a working demo.
+3. On first boot, since there's no data yet, the app **auto-seeds** the PRD's
+   worked example automatically — no shell access needed.
+4. Render's free tier uses an ephemeral filesystem, so the SQLite data resets
+   on every redeploy or restart (and re-seeds automatically) — fine for a
+   hackathon demo, not for anything you need to persist.
+5. The deployed URL is usually `https://vasool-ai.onrender.com`, but Render
+   appends a random suffix if that name is taken elsewhere; check the
+   service's actual URL in the Render dashboard. If it differs from
+   `render.yaml`'s `APP_BASE_URL`, update that env var to match so emailed
+   payment links point at the right domain (Render redeploys automatically
+   on env var changes).
+6. To send real emails from the hosted demo instead of demo-mode logging, add
+   `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` as
+   environment variables on the Render service.
+
+## Running it locally
 
 ```bash
 # Backend
